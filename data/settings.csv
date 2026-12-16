@@ -1,0 +1,2 @@
+rules_first,easy_tier,medium_tier,hard_tier,escalate,min_conf,max_calls,easy_max,medium_max,grounding,candidate_tier,model_price_mult,infra_per_email,infra_per_call,monthly_emails,planner_hourly,manual_minutes,review_minutes,false_alarm_minutes,missed_risk_cost,gate_wrong_rate,gate_slice_drop,price_basic,price_standard,price_volume,gm_target
+1,small,mid,large,1,0.80,3,1,3,1,small_next,1.0,0.0002,0.0003,4000,55,6,3,30,800,0.02,0.05,0.10,0.06,0.03,0.75

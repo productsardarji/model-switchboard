@@ -1,0 +1,11 @@
+supplier_id,name,domain,country,locale,transit_days,contact
+S01,Orrin Castings,orrincastings.example,US,en-US,4,Supplier Portal
+S02,Pike Motor Works,pikemotor.example,US,en-US,3,Order Desk
+S03,Delmar Seals,delmarseals.example,US,en-US,3,Dana Ortiz
+S04,Taravo Fundicion,taravo.example,MX,es-MX,7,Lucia Ferrer
+S05,Hollerbach Antriebe,hollerbach.example,DE,de-DE,21,Jonas Weber
+S06,Lindqvist Bearings,lindqvist.example,SE,en-GB,18,Elin Berg
+S07,Coastline Fasteners,coastlinefast.example,US,en-US,3,Marcus Hale
+S08,Meridian Electronics,meridianelec.example,TW,en-US,26,Kevin Lin
+S09,Brightford Plastics,brightford.example,GB,en-GB,16,Priya Shah
+S10,Kessock Steel Service,kessocksteel.example,CA,en-CA,5,Owen Fraser

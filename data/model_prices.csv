@@ -1,0 +1,6 @@
+tier,label,usd_per_m_input,usd_per_m_output,latency_base_ms,latency_ms_per_output_token
+rules,Rules (no model),0,0,40,0
+small,Small model,1.00,5.00,700,8
+small_next,Small model (new version),0.60,3.00,600,7
+mid,Mid-size model,3.00,15.00,1400,15
+large,Large model,15.00,75.00,3200,30

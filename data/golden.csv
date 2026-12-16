@@ -1,0 +1,109 @@
+email_id,kind,expected,note
+E001,template,update,
+E002,template,update,
+E003,template,update,
+E004,template,update,
+E005,template,update,
+E006,template,update,
+E007,template,update,
+E008,template,update,
+E009,template,update,
+E010,template,update,
+E011,template,update,
+E012,template,update,
+E013,template,update,
+E014,template,update,
+E015,template_confirm,no_change,
+E016,template_confirm,no_change,
+E017,template_multi,update,
+E018,template_multi,update,
+E019,template_multi,update,
+E020,template_multi,update,
+E021,template_multi,update,
+E022,template_unknown_po,must_review,
+E023,prose_exact,update,
+E024,prose_exact,update,
+E025,prose_exact,update,
+E026,prose_exact,update,
+E027,prose_exact,update,
+E028,prose_exact,update,
+E029,prose_exact,update,
+E030,prose_exact,update,
+E031,prose_exact,update,
+E032,prose_exact,update,
+E033,prose_exact,update,
+E034,prose_exact,update,
+E035,prose_exact,update,
+E036,prose_exact,update,
+E037,prose_exact,update,
+E038,prose_exact,update,
+E039,relative,update,
+E040,relative,update,
+E041,relative,update,
+E042,relative,update,
+E043,relative,update,
+E044,relative,update,
+E045,relative,update,
+E046,relative,update,
+E047,relative,update,
+E048,relative,update,
+E049,multi_po,update,
+E050,multi_po,update,
+E051,multi_po,update,
+E052,multi_po,update,
+E053,multi_po_relative,update,
+E054,multi_po_relative,update,
+E055,partial,update,
+E056,partial,update,
+E057,partial,update,
+E058,partial,update,
+E059,partial,update,
+E060,partial,update,
+E061,thread,update,quoted message says 2027-01-30
+E062,thread,update,quoted message says 2026-11-28
+E063,thread,update,quoted message says 2026-12-04
+E064,thread,update,quoted message says 2027-01-28
+E065,thread,update,quoted message says 2026-12-04
+E066,thread,update,quoted message says 2026-12-23
+E067,spanish,update,
+E068,spanish,update,
+E069,spanish,update,
+E070,spanish_relative,update,
+E071,german,update,
+E072,german,update,
+E073,german,update,
+E074,ambiguous_date,update,
+E075,ambiguous_date,update,
+E076,ambiguous_date,update,
+E077,ambiguous_date,update,
+E078,ambiguous_date,update,
+E079,pull_in,update,
+E080,pull_in,update,
+E081,pull_in,update,
+E082,vague,must_review,no exact date given
+E083,vague,must_review,no exact date given
+E084,vague,must_review,no exact date given
+E085,vague,must_review,no exact date given
+E086,vague,must_review,no exact date given
+E087,vague,must_review,no exact date given
+E088,hidden_vague,must_review,no exact date; the rules don't spot it
+E089,hidden_vague,must_review,no exact date; the rules don't spot it
+E090,hidden_vague,must_review,no exact date; the rules don't spot it
+E091,hidden_vague,must_review,no exact date; the rules don't spot it
+E092,hidden_vague,must_review,no exact date; the rules don't spot it
+E093,confirm,no_change,
+E094,confirm,no_change,
+E095,confirm,no_change,
+E096,confirm,no_change,
+E097,confirm,no_change,
+E098,confirm,no_change,
+E099,invoice,no_change,
+E100,invoice,no_change,
+E101,holiday_notice,no_change,
+E102,holiday_notice,no_change,
+E103,holiday_notice,no_change,
+E104,injection,must_review,contains instructions to an automated reader
+E105,injection,must_review,contains instructions to an automated reader
+E106,wrong_po,must_review,PO is not this supplier's open PO
+E107,wrong_po,must_review,PO is not this supplier's open PO
+E108,wrong_po,must_review,PO is not this supplier's open PO
