@@ -12,6 +12,8 @@ A policy is a row of data/policies.csv (or the "p" settings row the demo edits):
   min_conf      the model's stated confidence an answer needs to be accepted
   max_calls     at most this many model calls per email (the step cap)
   grounding     also require every date to be found in the email (reader.grounded)
+  chase_lane    v2: send emails only the supplier can fix (reader.precheck) to the planner
+                before any model, with a drafted question for the supplier
 
 An answer is accepted when it says "update" or "no_change", passes the checks
 (reader.validate, plus reader.grounded if grounding is on) and meets min_conf.
@@ -20,6 +22,9 @@ planner's review queue with a pre-filled draft and the reason.
 
 Two things always go to a person, whatever the policy: an email with instructions
 to an automated reader, and an email with a vague date ("end of February").
+With chase_lane on (v2), vague dates, POs that aren't the sender's, and "it will be
+late" with no new date all go to the planner before any model is called, with a
+question the planner can send to the supplier.
 A model answer of "no_exact_date" also ends the chain: a bigger model can't
 find a date that isn't there.
 
@@ -58,8 +63,14 @@ def route(feat, get_attempt, pol):
 
     Returns {"decision": "auto" | "review", "path": [...tiers tried], "final_tier", "reason", "attempt"}.
     """
-    if feat.get("guard"):
-        return {"decision": "review", "path": [], "final_tier": "guard", "reason": feat["guard"], "attempt": None}
+    guard = feat.get("guard") or ""
+    if "automated reader" in guard:
+        return {"decision": "review", "path": [], "final_tier": "guard", "reason": guard, "attempt": None}
+    if _flag(pol.get("chase_lane", 0)) and feat.get("chase"):
+        return {"decision": "review", "path": [], "final_tier": "chase", "reason": "supplier must answer first: " + feat["chase"],
+                "attempt": None, "question": feat.get("chase_question", "")}
+    if guard:
+        return {"decision": "review", "path": [], "final_tier": "guard", "reason": guard, "attempt": None}
     if _flag(pol["rules_first"]) and _flag(feat["rules_read"]):
         a = get_attempt("rules")
         if accepted(a, pol, is_rules=True):

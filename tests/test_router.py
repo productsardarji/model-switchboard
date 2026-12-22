@@ -119,3 +119,33 @@ class LlmTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChaseLaneTests(unittest.TestCase):
+    V2 = dict(POL, chase_lane=1)
+
+    def test_chase_goes_to_planner_without_calls(self):
+        c = Calls()
+        r = sb.route(dict(feat(), chase="PO 4509999 is not an open PO", chase_question="Hi"), c, self.V2)
+        self.assertEqual((r["decision"], r["final_tier"], c.asked, r["question"]), ("review", "chase", [], "Hi"))
+        self.assertTrue(r["reason"].startswith("supplier must answer first"))
+
+    def test_chase_lane_off_is_v1(self):
+        c = Calls(small=att())
+        r = sb.route(dict(feat(), chase="PO 4509999 is not an open PO"), c, dict(POL, chase_lane=0))
+        self.assertEqual((r["decision"], c.asked), ("auto", ["small"]))
+
+    def test_bot_instructions_stay_a_guard_case(self):
+        c = Calls()
+        r = sb.route(dict(feat(guard="instructions to an automated reader"), chase="no exact date"), c, self.V2)
+        self.assertEqual(r["final_tier"], "guard")
+
+    def test_chase_comes_before_rules(self):
+        c = Calls(rules=att(conf=1.0))
+        r = sb.route(dict(feat(difficulty=0, rules_read=1), chase="PO 4519931 is not an open PO"), c, self.V2)
+        self.assertEqual((r["final_tier"], c.asked), ("chase", []))
+
+    def test_no_chase_reason_routes_as_usual(self):
+        c = Calls(small=att())
+        r = sb.route(dict(feat(), chase=""), c, self.V2)
+        self.assertEqual((r["decision"], c.asked), ("auto", ["small"]))

@@ -7,7 +7,9 @@ Three kinds of check:
   what-if checks   change one setting and check the results move the right way
   Python checks    the Python router agrees with the SQL router on every email and policy,
                    the rules reader parses every portal notice exactly, the guards fire,
-                   and every right answer passes the grounding check
+                   every right answer passes the grounding check, the v2 pre-check is safe,
+                   planner minutes recomputed in plain Python match the SQL, and METRICS.md
+                   and the README scorecard match a fresh run
 
 Exit code is 1 if any check fails.
 """
@@ -23,6 +25,8 @@ sys.path.insert(0, os.path.join(ROOT, "sql"))
 sys.path.insert(0, os.path.join(ROOT, "agent"))
 import lab  # noqa: E402
 import reader  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "decision"))
+import make_scorecard  # noqa: E402
 import switchboard as sb  # noqa: E402
 
 DATA = os.path.join(ROOT, "data")
@@ -76,6 +80,18 @@ def whatif_checks(base):
     y = pick(r["policy_compare"], "yours")
     out.append(("what-if", "candidate_in_easy_safe", "Putting the candidate model in the easy lane (where the gate says it ships) keeps the policy inside the gate",
                 bool(y["passes_gate"]), f"wrong {y['auto_wrong']}, model ${y0['model_per_1k']:.2f} -> ${y['model_per_1k']:.2f} per 1,000"))
+
+    r = lab.run(chase_lane=0)
+    off = {m["metric"]: m["yours"] for m in r["scorecard"]}
+    v1 = {m["metric"]: m["v1"] for m in base["scorecard"]}
+    out.append(("what-if", "chase_lane_off_is_v1", "Turning the supplier-chase lane off in your setup gives back v1's numbers exactly",
+                all((off[k] is None and v1[k] is None) or abs(off[k] - v1[k]) < 1e-9 for k in v1),
+                f"planner minutes {off['planner_minutes']:.2f} with it off, v1 {v1['planner_minutes']:.2f}"))
+
+    r = lab.run(chase_draft_minutes=12)
+    y = {m["metric"]: m for m in r["scorecard"]}["planner_minutes"]
+    out.append(("what-if", "chase_saving_is_the_lever", "If a drafted question saved no time (12 min either way), v2 would miss the planner-time target too",
+                not y["yours_met"], f"v2 planner minutes {y['yours']:.2f} against a target of {y['target']:.2f}"))
 
     small_alone = dict(rules_first=0, easy_tier="small", medium_tier="small", hard_tier="small", escalate=0, max_calls=1)
     on = pick(lab.run(grounding=1, **small_alone)["policy_compare"], "yours")
@@ -135,6 +151,55 @@ def python_checks(base):
     out.append(("python", "grounding_catches_something", "The grounding check catches made-up or copied facts in model answers",
                 caught > 0, f"{caught} model answers have a date, PO or part not found in the email"))
 
+    book = {(l["po"], int(l["line"])): l for l in rd("open_po_lines.csv")}
+    suppliers = {x["supplier_id"]: x for x in rd("suppliers.csv")}
+    takes_date = [k for k, f in feats.items() if f["chase"] and golden[k]["expected"] in ("update", "no_change")]
+    supplier_side = {k for k, g in golden.items() if g["expected"] == "must_review" and g["kind"] != "injection"}
+    chased = {k for k, f in feats.items() if f["chase"]}
+    out.append(("python", "precheck_is_safe", "The v2 pre-check fires on every email only the supplier can fix, and on no email that has a usable date",
+                not takes_date and chased == supplier_side,
+                f"{len(chased)} flagged, {len(supplier_side)} expected, {len(takes_date)} with a usable date"))
+
+    mine = {}
+    for (po, _), l in book.items():
+        mine.setdefault(l["supplier_id"], set()).add(po)
+    leaks = []
+    for e in emails:
+        q = feats[e["email_id"]]["chase_question"]
+        named = set(reader.PO_RE.findall(q))
+        if named - mine.get(e["supplier_id"], set()) - set(reader.PO_RE.findall(e["body"])):
+            leaks.append(e["email_id"])
+        if any(sp["name"] in q for sid, sp in suppliers.items() if sid != e["supplier_id"]):
+            leaks.append(e["email_id"])
+    out.append(("python", "questions_name_no_other_supplier", "Drafted supplier questions only name the sender's own POs (or the PO they wrote), never another supplier's order",
+                not leaks, f"{sum(1 for f in feats.values() if f['chase_question'])} questions checked, {len(leaks)} problems"))
+
+    s0 = rd("settings.csv")[0]
+    num = lambda k: float(s0[k])
+    by_pol = {}
+    for pol in pols:
+        total = 0.0
+        for eid, f in feats.items():
+            g = golden[eid]
+            res = sb.route(dict(f, guard=f["guard"] or None), lambda t: att[(eid, t)], pol)
+            needs = g["expected"] == "must_review" and g["kind"] != "injection"
+            if res["decision"] == "auto":
+                total += num("audit_share") * num("audit_minutes") + (num("false_alarm_minutes") if res["attempt"]["effect"] == "false_alarm" else 0)
+            elif needs:
+                total += num("chase_draft_minutes") if res["final_tier"] == "chase" else num("chase_minutes")
+            elif g["kind"] == "injection" or (res["attempt"] and res["attempt"]["correct"] == "1"):
+                total += num("review_minutes")
+            else:
+                total += num("manual_minutes")
+        by_pol[pol["policy_id"]] = total / len(feats)
+    sqlm = dict(base["_con"].execute("SELECT policy_id, planner_minutes FROM metrics").fetchall())
+    diff = [k for k in by_pol if abs(by_pol[k] - sqlm[k]) > 1e-9]
+    out.append(("python", "planner_minutes_match", "Planner minutes per email, recomputed in plain Python from the Python router, match the SQL for every policy",
+                not diff, f"{len(by_pol)} policies; v1 {by_pol['switchboard']:.2f}, v2 {by_pol['switchboard_v2']:.2f} min per email" + (f"; differ: {diff}" if diff else "")))
+
+    out.append(("python", "docs_match_code", "METRICS.md and the README scorecard match a fresh run of the SQL (the write-up can't drift from the code)",
+                make_scorecard.main(check=True), "python3 decision/make_scorecard.py --check"))
+
     srcs = {(a["tier"] == "rules", a["source"]) for a in att.values()}
     out.append(("python", "simulated_is_labelled", "Every model answer in the shipped data is labelled simulated; rules rows are labelled real",
                 srcs == {(True, "rules (real)"), (False, "simulated")}, ", ".join(sorted(s for _, s in srcs))))
@@ -156,8 +221,14 @@ def write_md(checks, base):
             continue
         k = 1000 / r["n"]
         L.append(f"| {r['label']} | {r['auto_right'] * k:.0f} | {r['auto_wrong'] * k:.0f} | {r['missed_risk'] * k:.0f} | {r['reviews'] * k:.0f} "
-                 f"| ${r['model_per_1k'] + r['infra_per_1k']:.2f} | ${r['total_per_1k']:,.0f} | {'pass' if r['passes_gate'] else 'fail'} |")
-    L += ["", "## Switchboard lanes", "", "| Lane | First reader | Emails | Auto | Escalated | Wrong |", "|---|---|---|---|---|---|"]
+                 f"| ${r['model_per_1k'] + r['infra_per_1k']:.2f} | ${r['total_per_1k']:,.0f} | {'n/a' if r['policy_id'] == 'today' else 'pass' if r['passes_gate'] else 'fail'} |")
+    L += ["", "## Success metrics (targets in data/targets.csv)", "", "| Metric | Role | Target | v1 | v2 |", "|---|---|---|---|---|"]
+    show = lambda v, u: "n/a" if v is None else f"{v:.2f} min" if u == "min" else f"${v:.4f}" if u == "usd" else f"{v:.1f} s" if u == "seconds" else f"{v:.0f}" if u == "per 1000" else pct(v)
+    met = lambda m: "" if m is None else " (met)" if m else " (missed)"
+    for r in base["scorecard"]:
+        L.append(f"| {r['label']} | {r['role']} | {'at most' if r['better'] == 'lower' else 'at least'} {show(r['target'], r['unit'])} "
+                 f"| {show(r['v1'], r['unit'])}{met(r['v1_met'])} | {show(r['v2'], r['unit'])}{met(r['v2_met'])} |")
+    L += ["", "## Lanes in the default setup (v2)", "", "| Lane | First reader | Emails | Auto | Escalated | Wrong |", "|---|---|---|---|---|---|"]
     for r in base["lanes"]:
         L.append(f"| {r['lane']} | {r['first_reader']} | {r['emails']} | {pct(r['auto_rate'])} | {pct(r['escalated'])} | {r['wrong']} |")
     L += ["", "## Model swap gate (candidate: small_next)", "", "| Lane | Today | Accuracy today | Candidate accuracy | Verdict |", "|---|---|---|---|---|"]

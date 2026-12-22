@@ -7,9 +7,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-/* VOICE: a model-ops desk: answer first, then the lanes and the gate that move it.
-   LAYOUT: answer + cost bars left, routing controls right; policies, lanes, model swap gate,
-   each model alone, margins, the memo, every email, and the proof below. */
+/* VOICE: a model-ops desk: the outcome first (planner time), then the lanes and the gate that move it.
+   LAYOUT: answer + cost bars left, routing controls right; success metrics and the review queue,
+   policies, lanes, model swap gate, each model alone, margins, the memo, every email, and the proof below. */
 :root{color-scheme:light dark;--bg:light-dark(#eceae6,#141517);--card:light-dark(#f8f7f4,#1d1e21);--ink:light-dark(#141414,#ececee);--mute:light-dark(#5d5b57,#9a9ca3);--line:light-dark(#d3d0ca,#33353a);--acc:#0b6bcb;--acc2:light-dark(#9cc3ea,#2f5f8f);--acc3:light-dark(#c9372c,#ff7a70);--ok:light-dark(#127a3a,#4cc77a);--warn:light-dark(#9a6400,#e8b04a);--bad:light-dark(#b3261e,#ff7a70)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
@@ -91,6 +91,7 @@ footer{color:var(--mute);font-size:13px}
   <div>
     <p class="answer" id="answer" aria-live="polite">Loading the supplier emails and the router…</p>
     <p class="sub" id="answerSub">An AI tool reads supplier delay emails and updates the planner's ship dates. Each email goes to the cheapest reader that can handle it. This page runs the routing SQL in your browser with DuckDB. Nothing is sent anywhere.</p>
+    <p class="sub" id="answerSub2"></p>
     <div class="card">
       <div class="row" style="justify-content:space-between">
         <h2>What 1,000 supplier emails cost</h2>
@@ -107,6 +108,7 @@ footer{color:var(--mute);font-size:13px}
 
   <div class="card ctl" id="controls">
     <h3>Routing</h3>
+    <label class="tog"><input type="checkbox" id="chase_lane"> Supplier-chase lane (v2): send emails only the supplier can fix to the planner first, with a drafted question</label>
     <label class="tog"><input type="checkbox" id="rules_first"> Read supplier-portal notices with plain code first</label>
     <p class="note" style="margin:0">Which model reads each lane first:</p>
     <div class="lanes3">
@@ -129,6 +131,10 @@ footer{color:var(--mute);font-size:13px}
     <input type="range" id="model_price_mult" min="0.25" max="4" step="0.25">
     <label for="missed_risk_cost">Cost of one hidden delay (expedite, line stop): <output id="o_missed_risk_cost"></output></label>
     <input type="range" id="missed_risk_cost" min="0" max="3000" step="100">
+    <label for="chase_minutes">Planner minutes to chase a supplier with no help: <output id="o_chase_minutes"></output></label>
+    <input type="range" id="chase_minutes" min="2" max="30" step="1">
+    <label for="chase_draft_minutes">… with a drafted question: <output id="o_chase_draft_minutes"></output></label>
+    <input type="range" id="chase_draft_minutes" min="1" max="15" step="0.5">
     <label for="review_minutes">Planner minutes to check one draft: <output id="o_review_minutes"></output></label>
     <input type="range" id="review_minutes" min="1" max="10" step="1">
     <label for="price_volume">Volume price per email: <output id="o_price_volume"></output></label>
@@ -137,6 +143,19 @@ footer{color:var(--mute);font-size:13px}
     <input type="range" id="gm_target" min="0.5" max="0.9" step="0.01">
     <div class="row" style="margin-top:14px"><button class="ghost" id="reset">Reset to defaults</button></div>
   </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Success metrics</h2>
+  <p class="lead">The main metric is planner minutes per supplier email. The rest drive it or guard it. Targets are proposed (see METRICS.md); every value here is computed by the same SQL from the sample emails. Change a setting and the "Your setup" column moves.</p>
+  <div class="card scroll"><table id="scoreTable"></table></div>
+  <p class="note" id="scoreNote"></p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>What reaches the planner</h2>
+  <p class="lead">The review queue, v1 against your setup. v1's queue was mostly supplier chases done by hand, after model calls that couldn't help. That is what v2 changes.</p>
+  <div class="card scroll"><table id="queueTable"></table></div>
 </div></section>
 
 <section class="band"><div class="wrap">
@@ -196,7 +215,7 @@ footer{color:var(--mute);font-size:13px}
 
 <section class="band"><div class="wrap">
   <h2>Under the hood</h2>
-  <p class="lead">The evals run here against the same SQL. Python-only checks (the Python router agrees with the SQL router on all 756 decisions, the rules reader, the guards) come from the last run of <code>evals/run_evals.py</code>.</p>
+  <p class="lead">The evals run here against the same SQL. Python-only checks (the Python router agrees with the SQL router on every decision, planner minutes recomputed in plain Python, the rules reader, the guards, the pre-check) come from the last run of <code>evals/run_evals.py</code>.</p>
   <div class="row"><button id="runEvals">Run evals</button><span class="note" id="evalNote"></span></div>
   <div class="card scroll" style="margin-top:10px"><table id="evalTable"><tr><td class="note">Press Run evals.</td></tr></table></div>
   <details class="card" style="margin-top:12px"><summary>Query log (<span id="qcount">0</span>)</summary><div id="qlog"></div></details>
@@ -217,10 +236,11 @@ const CANDIDATES = ['small_next', 'small', 'mid', 'large'];
 const NAME = {small: 'small model', small_next: 'new small model', mid: 'mid model', large: 'large model', person: 'planner', rules: 'rules (code)'};
 const SHORT = {small: 'small', small_next: 'new small', mid: 'mid', large: 'large', person: 'planner', rules: 'rules'};
 const TEXT_KEYS = ['easy_tier', 'medium_tier', 'hard_tier', 'candidate_tier'];
-const BOOL_KEYS = ['rules_first', 'escalate', 'grounding'];
-const RANGE_KEYS = ['easy_max', 'medium_max', 'min_conf', 'max_calls', 'model_price_mult', 'missed_risk_cost', 'review_minutes', 'price_volume', 'gm_target'];
+const BOOL_KEYS = ['chase_lane', 'rules_first', 'escalate', 'grounding'];
+const RANGE_KEYS = ['easy_max', 'medium_max', 'min_conf', 'max_calls', 'model_price_mult', 'missed_risk_cost', 'chase_minutes', 'chase_draft_minutes', 'review_minutes', 'price_volume', 'gm_target'];
 const FMT = {easy_max: v => String(v), medium_max: v => String(v), min_conf: v => pct(v), max_calls: v => String(v),
   model_price_mult: v => v.toFixed(2) + '× the example rates', missed_risk_cost: v => money(v, 0), review_minutes: v => v + ' min',
+  chase_minutes: v => v + ' min', chase_draft_minutes: v => v + ' min',
   price_volume: v => money(v, 3), gm_target: v => pct(v)};
 const KIND = {template: 'portal notice', template_confirm: 'portal notice, no change', template_multi: 'portal notice, several lines',
   template_unknown_po: 'portal notice, unknown PO', prose_exact: 'plain email, exact date', relative: 'relative date', multi_po: 'several POs',
@@ -229,7 +249,7 @@ const KIND = {template: 'portal notice', template_confirm: 'portal notice, no ch
   vague: 'vague date', hidden_vague: 'vague date, well hidden', confirm: 'confirms dates', invoice: 'invoice, no change',
   holiday_notice: 'holiday notice', injection: 'instructions to a bot', wrong_po: "another supplier's PO"};
 const FILES = [['features', 'data/features.csv'], ['attempts', 'data/attempts.csv'], ['golden', 'data/golden.csv'],
-  ['model_prices', 'data/model_prices.csv'], ['policies', 'data/policies.csv'], ['p', 'data/settings.csv']];
+  ['model_prices', 'data/model_prices.csv'], ['policies', 'data/policies.csv'], ['p', 'data/settings.csv'], ['targets', 'data/targets.csv']];
 
 let DB, ROUTER = [], CHECKS = [], EMAILS = {}, PYRESULTS = [], DEFAULTS = {}, S = {}, R = {}, view = 'total', show = 'all', MEMO = '';
 const qlog = [];
@@ -324,19 +344,22 @@ const ourCost = r => r.model_per_1k + r.infra_per_1k;
 async function refresh() {
   await pushSettings();
   R = await runRouter();
-  renderAnswer(); renderBars(); renderPolicies(); renderLanes(); renderSwap(); renderTiers(); renderMargins();
+  renderAnswer(); renderBars(); renderScore(); renderQueue(); renderPolicies(); renderLanes(); renderSwap(); renderTiers(); renderMargins();
   await renderRuns();
   renderLog();
   window.__MSB_DONE__ = (window.__MSB_DONE__ || 0) + 1;
 }
 
 function renderAnswer() {
-  const y = pol('yours'), lg = pol('all_large');
+  const y = pol('yours'), lg = pol('all_large'), t = pol('today');
+  const sc = R.scorecard.find(r => r.metric === 'planner_minutes');
   const share = ourCost(lg) > 0 ? ourCost(y) / ourCost(lg) : 0;
   const wrong = y.auto_wrong === 0 ? 'none wrong' : `${y.auto_wrong} wrong${y.missed_risk ? `, ${y.missed_risk} of them a hidden delay` : ''}`;
-  $('#answer').innerHTML = `Your setup updates <b>${pct(y.auto_rate)}</b> of supplier emails with no person, ${esc(wrong)}, for <b>${money(ourCost(y))}</b> per 1,000 emails: ${pct(share)} of what the large model alone costs.`;
+  const hours = m => Math.round(m * DEFAULTS.monthly_emails / 60);
+  $('#answer').innerHTML = `Your setup leaves the planner <b>${y.planner_minutes.toFixed(2)} minutes</b> per supplier email, against ${t.planner_minutes.toFixed(2)} today: about ${hours(y.planner_minutes)} hours a month instead of ${hours(t.planner_minutes)}.`;
+  $('#answerSub2').innerHTML = `${sc.yours_met ? '<span class="good">Meets</span>' : '<span class="low">Misses</span>'} the proposed target of ${sc.target.toFixed(1)} minutes. It updates ${pct(y.auto_rate)} of emails with no person, ${esc(wrong)}, for ${money(ourCost(y))} per 1,000 emails to serve: ${pct(share)} of the large model alone.`;
   $('#answerSub').innerHTML = y.passes_gate
-    ? `<span class="good">Passes the release gate.</span> ${per1k(y, 'reviews')} of every 1,000 emails go to the planner with a draft. A planner reading them all by hand costs ${money(y.today_per_1k, 0)} per 1,000 today.`
+    ? `<span class="good">Passes the release gate</span> (no hidden delays, at most ${pct(DEFAULTS.gate_wrong_rate)} of automatic updates wrong). ${per1k(y, 'reviews')} of every 1,000 emails go to the planner.`
     : `<span class="low">Fails the release gate</span>: ${y.missed_risk ? 'a real delay would show as on time' : 'too many automatic updates are wrong'}. Try another reader in a lane, or turn the checks back on.`;
 }
 
@@ -346,22 +369,53 @@ function renderBars() {
   const val = r => total ? r.total_per_1k : ourCost(r);
   const max = Math.max(...rows.map(val), 1e-9);
   $('#barsLead').textContent = total
-    ? 'Total cost adds the planner\'s time on drafts and what wrong dates cost the business to what we spend on models. A missed delay dwarfs every model call.'
+    ? 'Total cost adds the planner\'s time and what hidden delays cost the business to what we spend on models. A missed delay dwarfs every model call.'
     : 'What it costs us to run each policy: model calls plus compute. This is the number that sets our margin.';
   $('#bars').innerHTML = rows.map(r => {
-    const segs = total ? [[ourCost(r), 's1'], [r.review_per_1k, 's2'], [r.errors_per_1k, 's3']] : [[r.model_per_1k, 's1'], [r.infra_per_1k, 's2']];
+    const segs = total ? [[ourCost(r), 's1'], [r.planner_per_1k, 's2'], [r.errors_per_1k, 's3']] : [[r.model_per_1k, 's1'], [r.infra_per_1k, 's2']];
     return `<div class="bar${r.policy_id === 'yours' ? ' on' : ''}"><span class="lab">${esc(r.label)}</span><span class="track">${segs.map(([v, c]) => `<span class="${c}" style="width:${(100 * v / max).toFixed(2)}%"></span>`).join('')}</span><span class="n">${money(val(r), total ? 0 : 2)}</span></div>`;
   }).join('');
   $('#barKey').innerHTML = total
-    ? '<span><i class="s1"></i>Our cost to serve</span><span><i class="s2"></i>Planner time on drafts</span><span><i class="s3"></i>Wrong dates</span>'
+    ? '<span><i class="s1"></i>Our cost to serve</span><span><i class="s2"></i>Planner time</span><span><i class="s3"></i>Hidden delays</span>'
     : '<span><i class="s1"></i>Model calls</span><span><i class="s2"></i>Compute and storage</span>';
 }
 
 function renderPolicies() {
-  let h = `<tr><th>Policy</th><th class="n">Right, no person</th><th class="n">Wrong</th><th class="n">Hidden delays</th><th class="n">To the planner</th><th class="n">Model calls per email</th><th class="n">Our cost</th><th class="n">Total cost</th><th class="n">Slowest 5%</th><th>Gate</th></tr>`;
-  for (const r of R.policy_compare) h += `<tr class="${r.policy_id === 'yours' ? 'you' : ''}"><td>${esc(r.label)}</td><td class="n">${per1k(r, 'auto_right')}</td><td class="n ${r.auto_wrong ? 'low' : ''}">${per1k(r, 'auto_wrong')}</td><td class="n ${r.missed_risk ? 'low' : ''}">${per1k(r, 'missed_risk')}</td><td class="n">${per1k(r, 'reviews')}</td><td class="n">${r.calls_per_email.toFixed(2)}</td><td class="n">${money(ourCost(r))}</td><td class="n">${money(r.total_per_1k, 0)}</td><td class="n">${r.p95_seconds.toFixed(1)} s</td><td class="${r.passes_gate ? 'good' : 'low'}">${r.passes_gate ? 'pass' : 'fail'}</td></tr>`;
+  let h = `<tr><th>Policy</th><th class="n">Right, no person</th><th class="n">Wrong</th><th class="n">Hidden delays</th><th class="n">To the planner</th><th class="n">Planner min per email</th><th class="n">Model calls per email</th><th class="n">Our cost</th><th class="n">Total cost</th><th class="n">Slowest 5%</th><th>Gate</th></tr>`;
+  for (const r of R.policy_compare) h += `<tr class="${r.policy_id === 'yours' ? 'you' : ''}"><td>${esc(r.label)}</td><td class="n">${per1k(r, 'auto_right')}</td><td class="n ${r.auto_wrong ? 'low' : ''}">${per1k(r, 'auto_wrong')}</td><td class="n ${r.missed_risk ? 'low' : ''}">${per1k(r, 'missed_risk')}</td><td class="n">${per1k(r, 'reviews')}</td><td class="n">${r.planner_minutes.toFixed(2)}</td><td class="n">${r.calls_per_email.toFixed(2)}</td><td class="n">${money(ourCost(r))}</td><td class="n">${money(r.total_per_1k, 0)}</td><td class="n">${r.p95_seconds.toFixed(1)} s</td><td class="${r.policy_id === 'today' ? '' : r.passes_gate ? 'good' : 'low'}">${r.policy_id === 'today' ? 'n/a' : r.passes_gate ? 'pass' : 'fail'}</td></tr>`;
   $('#policyTable').innerHTML = h;
   $('#gateRate').textContent = pct(DEFAULTS.gate_wrong_rate);
+}
+
+function fmtMetric(v, unit) {
+  if (v === null || v === undefined) return '<span class="note">n/a</span>';
+  if (unit === 'min') return v.toFixed(2) + ' min';
+  if (unit === 'usd') return money(v, 4);
+  if (unit === 'seconds') return v.toFixed(1) + ' s';
+  if (unit === 'per 1000') return v.toFixed(0);
+  return pct(v);
+}
+function renderScore() {
+  const cell = (v, met, unit) => `<td class="n ${met === null || met === undefined ? '' : met ? 'good' : 'low'}">${fmtMetric(v, unit)}</td>`;
+  let h = `<tr><th>Metric</th><th>Role</th><th class="n">Target</th><th class="n">Today</th><th class="n">v1</th><th class="n">v2</th><th class="n">Your setup</th><th>If it misses</th></tr>`;
+  for (const r of R.scorecard) {
+    const tgt = (r.better === 'lower' ? 'at most ' : 'at least ') + fmtMetric(r.target, r.unit);
+    h += `<tr${r.role === 'outcome' ? ' class="you"' : ''}><td>${esc(r.label)}</td><td>${esc(r.role)}</td><td class="n">${tgt}</td><td class="n">${fmtMetric(r.today, r.unit)}</td>${cell(r.v1, r.v1_met, r.unit)}${cell(r.v2, r.v2_met, r.unit)}${cell(r.yours, r.yours_met, r.unit)}<td class="note">${esc(r.decision_rule)}</td></tr>`;
+  }
+  $('#scoreTable').innerHTML = h;
+  const miss = R.scorecard.filter(r => r.yours_met === false).map(r => r.label.toLowerCase());
+  $('#scoreNote').textContent = miss.length ? `Your setup misses: ${miss.join('; ')}.` : 'Your setup meets every target.';
+}
+function renderQueue() {
+  const rows = R.queue_mix.filter(r => r.policy_id !== 'switchboard_v2');
+  const items = ['needs the supplier to answer', 'a real date no reader got right', 'instructions to an automated reader'];
+  const get = (pid, it) => rows.find(r => r.policy_id === pid && r.item === it) || {items: 0, with_question: 0, model_calls: 0, planner_minutes: 0};
+  let h = `<tr><th>In the queue</th><th class="n">v1 emails</th><th class="n">v1 model calls first</th><th class="n">v1 planner min</th><th class="n">Your emails</th><th class="n">With a drafted question</th><th class="n">Your model calls first</th><th class="n">Your planner min</th></tr>`;
+  for (const it of items) {
+    const a = get('switchboard', it), b = get('yours', it);
+    h += `<tr><td>${esc(it)}</td><td class="n">${a.items}</td><td class="n">${a.model_calls}</td><td class="n">${a.planner_minutes.toFixed(0)}</td><td class="n">${b.items}</td><td class="n">${b.with_question}</td><td class="n">${b.model_calls}</td><td class="n">${b.planner_minutes.toFixed(0)}</td></tr>`;
+  }
+  $('#queueTable').innerHTML = h;
 }
 
 function renderLanes() {
@@ -403,7 +457,7 @@ function renderTiers() {
 }
 
 function renderMargins() {
-  const ids = ['all_small', 'all_large', 'cascade', 'switchboard', 'yours'];
+  const ids = ['all_small', 'all_large', 'cascade', 'switchboard', 'switchboard_v2', 'yours'];
   const plans = ['Basic', 'Standard', 'Volume'];
   const m = (id, pl) => R.margins.find(r => r.policy_id === id && r.plan === pl);
   let h = `<tr><th>Policy</th><th class="n">Cost per email</th>${plans.map(pl => `<th class="n">${pl} ${money(m('yours', pl).price, 3)}</th>`).join('')}</tr>`;
@@ -422,7 +476,7 @@ async function renderRuns() {
   let h = `<tr><th>Email</th><th>Kind</th><th class="n">Score</th><th>Read by</th><th>Result</th><th class="n">Cost</th></tr>`;
   if (!rows.length) h += `<tr><td colspan="6" class="note">No emails with this result for your setup.</td></tr>`;
   for (const r of rows) {
-    const by = r.entry === 'guard' ? 'planner (guard)' : r.path ? r.path.split(' > ').map(t => SHORT[t] || t).join(' → ') : 'planner';
+    const by = r.entry === 'guard' ? 'planner (guard)' : r.entry === 'chase' ? 'planner (supplier chase)' : r.path ? r.path.split(' > ').map(t => SHORT[t] || t).join(' → ') : 'planner';
     h += `<tr><td><button class="seg small" data-email="${esc(r.email_id)}">${esc(r.email_id)}</button></td><td>${esc(KIND[r.kind] || r.kind)}</td><td class="n">${r.difficulty}</td><td>${esc(by)}</td><td class="${r.outcome === 'auto_wrong' ? 'low' : r.outcome === 'review' ? '' : 'good'}">${esc(word[r.outcome])}</td><td class="n">${money(r.cost, 4)}</td></tr>`;
   }
   $('#runsTable').innerHTML = h;
@@ -437,13 +491,15 @@ async function showEmail(id) {
   const att = await q('every reader\'s answer to one email', `SELECT tier, status, answer, valid, check_reasons, grounded, confidence, effect FROM attempts WHERE email_id = '${id}'
      ORDER BY CASE tier WHEN 'rules' THEN 0 WHEN 'small' THEN 1 WHEN 'small_next' THEN 2 WHEN 'mid' THEN 3 ELSE 4 END`);
   const used = new Set((r.path || '').split(' > ').filter(Boolean));
+  const fq = r.entry === 'chase' ? (await q('the drafted supplier question', `SELECT chase_question FROM features WHERE email_id = '${id}'`))[0] : null;
+  const question = fq && fq.chase_question ? `<p style="margin:12px 0 4px"><b>Drafted question for the planner to send</b> (built from templates and the PO book, not by a model):</p><div class="mail">${esc(fq.chase_question.replace(/\\n/g, '\n'))}</div>` : '';
   const eff = {right: '<span class="good">right</span>', missed_risk: '<span class="low">wrong: hides a delay</span>', false_alarm: '<span class="mid">wrong: false alarm</span>',
     harmless_wrong: '<span class="mid">wrong, no change to risk</span>', not_applied: 'nothing to apply'};
   const res = r.outcome === 'review' ? `Sent to the planner: ${esc(r.reason)}.` : r.outcome === 'auto_wrong' ? `<span class="low">Updated with no person, and wrong.</span> ${esc(r.reason)}.` : `<span class="good">Updated with no person.</span> ${esc(r.reason)}.`;
   $('#emailView').innerHTML = `<h2>${esc(id)} · ${esc(e.subject)}</h2>
-    <p class="note">From ${esc(e.from)} · received ${esc(e.received)} · ${esc(KIND[r.kind] || r.kind)} · difficulty ${r.difficulty} · ${esc(r.entry === 'model' ? r.lane + ' lane' : r.entry === 'rules' ? 'portal notice' : 'guarded')}</p>
+    <p class="note">From ${esc(e.from)} · received ${esc(e.received)} · ${esc(KIND[r.kind] || r.kind)} · difficulty ${r.difficulty} · ${esc(r.entry === 'model' ? r.lane + ' lane' : r.entry === 'rules' ? 'portal notice' : r.entry === 'chase' ? 'supplier-chase lane' : 'guarded')}</p>
     <p>${res}</p>
-    <div class="mail">${esc(e.body)}</div>
+    <div class="mail">${esc(e.body)}</div>${question}
     <div class="scroll" style="margin-top:12px"><table><tr><th>Reader</th><th>Answer</th><th>Checks</th><th class="n">Confidence</th><th>If applied</th></tr>
     ${att.map(a => `<tr${used.has(a.tier) ? ' class="you"' : ''}><td>${esc(NAME[a.tier])}${used.has(a.tier) ? ' <span class="pill">asked</span>' : ''}</td><td>${esc(a.answer)}</td><td>${a.status === 'update' ? (a.valid ? 'PO ok' : `<span class="low">${esc(a.check_reasons)}</span>`) + (a.grounded ? '' : ' · <span class="low">not found in email</span>') : ''}</td><td class="n">${a.tier === 'rules' ? '' : pct(a.confidence)}</td><td>${eff[a.effect] || esc(a.effect)}</td></tr>`).join('')}
     </table></div>
@@ -515,6 +571,9 @@ async function runEvals() {
   const alone = {rules_first: 0, easy_tier: 'small', medium_tier: 'small', hard_tier: 'small', escalate: 0, max_calls: 1};
   const on = await withDefaults({...alone, grounding: 1}, Y), off = await withDefaults({...alone, grounding: 0}, Y);
   add('grounding_stops_made_up_facts', 'With the small model alone, turning the grounding check off lets more wrong dates through', off.auto_wrong > on.auto_wrong, `wrong ${on.auto_wrong} with grounding, ${off.auto_wrong} without`);
+  const noChase = await withDefaults({chase_lane: 0}, o => o.policy_compare);
+  const yo = noChase.find(r => r.policy_id === 'yours'), v1 = noChase.find(r => r.policy_id === 'switchboard');
+  add('chase_lane_off_is_v1', 'Turning the supplier-chase lane off in your setup gives back v1\'s planner minutes and cost', Math.abs(yo.planner_minutes - v1.planner_minutes) < 1e-9 && Math.abs(ourCost(yo) - ourCost(v1)) < 1e-9, `${yo.planner_minutes.toFixed(2)} vs v1 ${v1.planner_minutes.toFixed(2)} min per email`);
   for (const r of PYRESULTS.filter(r => r.kind === 'python')) rows.push({...r, passed: r.passed === 'True' || r.passed === true, kind: 'Python (last run)'});
   R = await runRouter();
   const nPass = rows.filter(r => r.passed).length;

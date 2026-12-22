@@ -1,60 +1,43 @@
-# Routing decision: which model reads which supplier email
+# Routing decision: which reader handles which supplier email
 
-*One page. Made by `python3 decision/make_memo.py` from the sample data; every number below is in the demo too. Model answers are simulated, so treat the numbers as a worked example of the method, not as a benchmark.*
+*One page. Made by `python3 decision/make_memo.py` from the sample data; every number is in the demo too. Model answers are simulated, so read the numbers as a worked example of the method, not a benchmark.*
 
 ## The decision
 
-Ship the **switchboard**: portal notices are read by plain code, every other email goes to a model sized to how hard it is (small, mid or large), an answer that fails a check goes one size up, and anything vague or suspicious goes straight to the planner.
+Ship **switchboard v2**. Portal notices are read by plain code. Emails only the supplier can fix (a vague date, "it will be late" with no new date, a PO that isn't theirs) go to the planner before any model, with a drafted question for the supplier. Every other email goes to a model sized to how hard it is, and an answer that fails a check goes one size up.
 
 ## Why
 
-| Per 1,000 emails | Small for everything | Cascade (small first) | Mid for everything | Large for everything | **Switchboard** |
-|---|---|---|---|---|---|
-| Dates updated with no person, right | 407 | 787 | 537 | 815 | **806** |
-| Dates updated with no person, wrong | 9 | 9 | 0 | 0 | **0** |
-| Of those, a real delay hidden | 9 | 9 | 0 | 0 | **0** |
-| Sent to the planner | 583 | 204 | 463 | 185 | **194** |
-| Our cost to serve | $1.32 | $3.35 | $3.00 | $13.08 | **$5.53** |
-| Total cost (ours + planner time + wrong dates) | $9,013 | $7,971 | $1,276 | $522 | **$540** |
-| Passes the release gate | no | no | yes | yes | **yes** |
-| Gross margin at the Volume price | 96% | 89% | 90% | 56% | **82%** |
+| Per 1,000 emails | Small for everything | Cascade | Mid for everything | Large for everything | Switchboard v1 | **Switchboard v2** |
+|---|---|---|---|---|---|---|
+| Updated with no person, right | 407 | 787 | 537 | 815 | 806 | **806** |
+| Updated with no person, wrong | 9 | 9 | 0 | 0 | 0 | **0** |
+| Of those, a real delay hidden | 9 | 9 | 0 | 0 | 0 | **0** |
+| Planner minutes per email | 3.50 | 2.03 | 2.90 | 1.94 | 1.99 | **0.74** |
+| Our cost to serve | $1.32 | $3.35 | $3.00 | $13.08 | $5.53 | **$4.93** |
+| Total cost (ours + planner time + hidden delays) | $10,621 | $9,275 | $2,658 | $1,794 | $1,828 | **$681** |
+| Passes the release gate | no | no | yes | yes | yes | **yes** |
+| Gross margin at the Volume price | 96% | 89% | 90% | 56% | 82% | **84%** |
 
-1. **Same quality as the large model, for 42% of its cost.** The switchboard gets 87 of 108 emails right with no person; the large model alone gets 88. It costs $5.53 per 1,000 emails to serve against $13.08.
-2. **The cheap options are not cheap.** The small model alone and the small-first cascade each let a real delay through as "on time". At $800 per missed delay (expediting, a line stop), that one email costs more than every model call in the test.
-3. **It is what makes the Volume price work.** At $0.03 per email the large model leaves 56% gross margin; the switchboard leaves 82%, above the 75% target.
-4. **For the customer the two are the same.** Total cost per 1,000 emails is $540 with the switchboard and $522 with the large model, against $5,500 for a planner reading every email by hand today. The saving is ours to keep or to price into a lower plan.
-5. **Mid for everything is cheaper to serve but costs the customer more.** It passes the gate, but with no rules reader and no step up it sends 46% of emails to the planner, so its total is $1,276 per 1,000.
-
-## How the lanes work today
-
-| Lane | First reader | Emails | Updated with no person | Went up a size | Wrong |
-|---|---|---|---|---|---|
-| portal notices (rules) | rules | 22 | 95% | 0% | 0 |
-| easy | small | 38 | 79% | 45% | 0 |
-| medium | mid | 31 | 90% | 42% | 0 |
-| hard | large | 9 | 89% | 0% | 0 |
-| to a person first | person | 8 | 0% | 0% | 0 |
+1. **Cheap readers are not cheap.** The small model alone and the small-first cascade each let a real delay through as "on time". At $800 a time, that one email costs more than every model call in the test.
+2. **Large-model quality for 38% of the large model's cost to serve.** v2 gets 87 of 108 emails right with no person; the large model alone gets 88.
+3. **v2 is what brings the planner's time down.** v1 and the large model leave 1.99 and 1.94 planner minutes per email, mostly supplier chases done by hand. v2 leaves 0.74, against 5.94 today. Priced at $55 an hour, that is the gap between $1,828 and $681 per 1,000 emails.
+4. **It keeps the Volume price profitable.** At $0.03 per email the large model leaves 56% gross margin; v2 leaves 84%, above the 75% target.
 
 ## The cheaper model that just came out
 
-A newer small model (`small_next`) costs about 40% less per call. The swap gate tests it lane by lane on the emails that lane gets:
+A newer small model costs about 40% less per call. The swap gate tests it lane by lane, on the emails each lane gets:
 
-- **Easy lane: swap it in.** Accuracy 84% → 95%, no slice gets worse, no more wrong answers get through.
-- **Medium lane: keep the mid model.** Accuracy 81% → 45%; on relative dates ("two weeks later than planned") its accuracy falls 90 points, and 3 wrong answers would pass every check.
+- **Easy lane: swap it in.** Accuracy 93% → 100%, no kind of email gets more than 5 points worse, no more wrong answers get through.
+- **Medium lane: keep the mid model.** Accuracy 81% → 45%; on relative dates ("two weeks later than planned") it falls 90 points, and 3 wrong answers would pass every check.
 - **Hard lane: keep the large model.**
 
-Averages hide this: across all emails the new model looks a little better than the old small one. The per-lane, per-slice gate is what stops a cheaper model from quietly breaking the emails it is bad at.
+Across all emails the new model looks a little better than the old one. The per-lane, per-kind gate is what stops it from quietly breaking the emails it is bad at.
 
 ## What would change this call
 
-- Real model answers that differ from the simulated ones. Run `python3 agent/run_batch.py --live` on real (consented) emails before launch, then re-run this memo.
-- Model prices. If the large model's price fell by half, "large for everything" would leave about 77% at the Volume price, above the target, and its simplicity might be worth more than the switchboard's extra margin.
-- A customer whose emails are mostly one kind. Lanes are set by the mix; a supplier base that is mostly portals needs almost no model at all.
+- Real model answers that differ from the simulated ones. Run `python3 agent/run_batch.py --live` on real, consented emails before launch, then re-run this memo.
+- Chase time. If the pilot's time study shows a supplier chase takes under 8.5 minutes without help, v1 already meets the planner-time target (see METRICS.md).
+- Model prices. If the large model's price halved, "large for everything" would leave about 77% at the Volume price, and its simplicity might be worth more than the routing.
 - The cost of a missed delay. It drives the gate. A business where a late part costs little could accept the cascade.
 
-## What we watch after launch
-
-- Share of auto-updates a planner later corrects, by lane, each week (target under 2%).
-- Missed delays found when a part arrives late with no warning (target zero; each one is reviewed).
-- Share of emails that go up a size, and cost per email, by lane. A rise means the supplier mix changed and the cut-offs need a look.
-- Before any model change: the same golden set and swap gate, lane by lane. No swap ships on averages.

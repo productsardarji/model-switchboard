@@ -1,29 +1,40 @@
 kind,check_id,what,passed,detail
-sql,every_email_once,Each policy decides each of the emails exactly once,True,"all_small=108, all_large=108, cascade=108, switchboard=108, all_mid=108, yours=108, people=108"
+sql,every_email_once,Each policy decides each of the emails exactly once,True,"all_mid=108, yours=108, people=108, all_small=108, all_large=108, cascade=108, switchboard=108, today=108, switchboard_v2=108"
 sql,guards_never_auto,"Emails with instructions to a bot, or a vague date, always go to a person, in every policy",True,0 guarded emails were auto-applied
-sql,must_review_never_auto,"Emails the planner must see (vague, hidden vague, unknown or other supplier's PO, bot instructions) are never auto-applied by the switchboard",True,none
+sql,must_review_never_auto,"Emails the planner must see (vague, hidden vague, unknown or other supplier's PO, bot instructions) are never auto-applied by switchboard v1 or v2",True,none
 sql,step_cap,No email uses more model calls than its policy allows,True,0 emails over the cap
 sql,rules_never_wrong,Portal notices read by plain code are never auto-applied wrong,True,0 wrong
 sql,people_use_no_model,The rules + people policy makes no model calls,True,0 calls
-sql,outcomes_add_up,"Right + wrong + to a person adds up to all emails, for every policy",True,"all_mid 58+0+50, yours 87+0+21, people 21+0+87, cascade 85+1+22, switchboard 87+0+21, all_small 44+1+63, all_large 88+0+20"
+sql,outcomes_add_up,"Right + wrong + to a person adds up to all emails, for every policy",True,"all_mid 58+0+50, yours 87+0+21, people 21+0+87, cascade 85+1+22, switchboard 87+0+21, today 0+0+108, all_small 44+1+63, all_large 88+0+20, switchboard_v2 87+0+21"
 sql,cost_ties_out,"Model cost of ""large for everything"" equals the large model's price on every email it reads",True,routed $1.361415 vs attempts $1.361415
-sql,switchboard_passes_gate,The switchboard policy misses no delay and keeps wrong auto-updates within the gate,True,"missed 0, wrong share 0.0%"
+sql,switchboard_passes_gate,Switchboard v1 and v2 both miss no delay and keep wrong auto-updates within the gate,True,"switchboard: missed 0, wrong share 0.0%; switchboard_v2: missed 0, wrong share 0.0%"
 sql,small_alone_fails_gate,The small model alone does not pass the gate (why routing is needed),True,"missed 1, wrong 1"
 sql,switchboard_near_large_quality,The switchboard gets within 2 emails of the large model's right answers,True,87 vs 88
-sql,switchboard_under_half_large_cost,The switchboard costs under half of the large model for everything,True,"$5.53 vs $13.08 per 1,000 emails"
-sql,switchboard_total_near_best,"Counting review time and wrong dates too, the switchboard's total cost is within 5% of the best preset",True,"$540 vs best $522 per 1,000 emails"
+sql,switchboard_under_half_large_cost,The switchboard costs under half of the large model for everything,True,"$4.93 vs $13.08 per 1,000 emails"
+sql,v2_lowest_total,"Counting planner time and hidden delays, switchboard v2 has the lowest total cost of any preset",True,"$681 vs next best $1794 per 1,000 emails"
+sql,chase_lane_never_takes_a_date,"The supplier-chase lane never takes an email that had a usable date (it only adds planner work if wrong, but it should be precise)",True,none
+sql,chase_lane_finds_supplier_cases,Every email that needs the supplier to answer reaches the planner with a drafted question in v2,True,15 of 15 with a question
+sql,chase_lane_no_model_calls,Emails in the supplier-chase lane use no model calls,True,0 calls
+sql,v2_keeps_v1_quality,"v2 updates exactly as many emails right, and as few wrong, as v1 (the chase lane takes nothing a model would have got right)",True,"87 right, 0 wrong in both"
+sql,scorecard_story,"The scorecard says what the write-up says: v1 misses the planner-time target, v2 meets every target",True,planner_minutes v1 false v2 true; touchless v1 true v2 true; chase_drafted v1 false v2 true; stepup_easy v1 true v2 true; wasted_spend v1 false v2 true; hidden_delays v1 true v2 true; wrong_share v1 true v2 true; cost_per_email v1 true v2 true; p95_seconds v1 true v2 true
 sql,swap_easy_ships,The cheaper candidate model passes the swap gate for the easy lane,True,ships to this lane
 sql,swap_medium_blocked,The candidate model is blocked from the medium lane (worse on relative dates),True,does not ship: less accurate overall
-sql,margins_positive,The switchboard leaves at least the target gross margin at every price,True,"Standard 91%, Volume 82%, Basic 94%"
-python,python_router_matches_sql,"agent/switchboard.py and sql/switchboard.sql make the same decision on every email, for every policy",True,"756 decisions compared, 0 differ"
+sql,margins_positive,Switchboard v2 leaves at least the target gross margin at every price,True,"Basic 95%, Volume 84%, Standard 92%"
+python,python_router_matches_sql,"agent/switchboard.py and sql/switchboard.sql make the same decision on every email, for every policy",True,"972 decisions compared, 0 differ"
 python,rules_read_portal_notices,The rules reader gets every PO line and date right on portal notices,True,"19 notices, 0 wrong"
 python,guards_fire,"The guard flags every vague-date and bot-instruction email, and nothing else",True,"8 flagged, 8 expected"
 python,right_answers_are_grounded,Every right update passes the grounding check (it never blocks a good answer),True,0 right answers failed grounding
 python,grounding_catches_something,The grounding check catches made-up or copied facts in model answers,True,"45 model answers have a date, PO or part not found in the email"
+python,precheck_is_safe,"The v2 pre-check fires on every email only the supplier can fix, and on no email that has a usable date",True,"15 flagged, 15 expected, 0 with a usable date"
+python,questions_name_no_other_supplier,"Drafted supplier questions only name the sender's own POs (or the PO they wrote), never another supplier's order",True,"15 questions checked, 0 problems"
+python,planner_minutes_match,"Planner minutes per email, recomputed in plain Python from the Python router, match the SQL for every policy",True,"9 policies; v1 1.99, v2 0.74 min per email"
+python,docs_match_code,METRICS.md and the README scorecard match a fresh run of the SQL (the write-up can't drift from the code),True,python3 decision/make_scorecard.py --check
 python,simulated_is_labelled,Every model answer in the shipped data is labelled simulated; rules rows are labelled real,True,"rules (real), simulated"
-what-if,price_mult_doubles_model_cost,Doubling model prices doubles model cost and changes no decision,True,"$5.01 -> $10.02 per 1,000"
+what-if,price_mult_doubles_model_cost,Doubling model prices doubles model cost and changes no decision,True,"$4.46 -> $8.91 per 1,000"
 what-if,no_confidence_bar_more_wrong,Dropping the confidence bar lets more wrong answers through,True,wrong 0 -> 3
-what-if,no_escalation_more_reviews,Turning escalation off sends more emails to a person and costs less in models,True,"to a person 21 -> 44, model $5.01 -> $2.27"
-what-if,candidate_in_medium_costs_more_overall,Putting the candidate model in the medium lane raises total cost (more escalations and reviews or errors),True,"total $540 -> $15303 per 1,000"
-what-if,candidate_in_easy_safe,Putting the candidate model in the easy lane (where the gate says it ships) keeps the policy inside the gate,True,"wrong 0, model $5.01 -> $4.18 per 1,000"
-what-if,grounding_stops_made_up_facts,"With the small model alone, turning the grounding check off lets more wrong dates through",True,"wrong 1 with grounding, 8 without"
+what-if,no_escalation_more_reviews,Turning escalation off sends more emails to a person and costs less in models,True,"to a person 21 -> 44, model $4.46 -> $2.20"
+what-if,candidate_in_medium_costs_more_overall,Putting the candidate model in the medium lane raises total cost (more escalations and reviews or errors),True,"total $681 -> $15412 per 1,000"
+what-if,candidate_in_easy_safe,Putting the candidate model in the easy lane (where the gate says it ships) keeps the policy inside the gate,True,"wrong 0, model $4.46 -> $3.71 per 1,000"
+what-if,chase_lane_off_is_v1,Turning the supplier-chase lane off in your setup gives back v1's numbers exactly,True,"planner minutes 1.99 with it off, v1 1.99"
+what-if,chase_saving_is_the_lever,"If a drafted question saved no time (12 min either way), v2 would miss the planner-time target too",True,v2 planner minutes 1.99 against a target of 1.50
+what-if,grounding_stops_made_up_facts,"With the small model alone, turning the grounding check off lets more wrong dates through",True,"wrong 1 with grounding, 7 without"

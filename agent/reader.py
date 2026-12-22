@@ -3,6 +3,8 @@
   read_template(email)          reads supplier-portal notices with a fixed table (no model needed)
   features(email, book)         spots what makes an email hard and scores it (the router's input)
   guard(email)                  reasons an email must go to a person whatever a model says
+  precheck(email, book)         v2: problems only the supplier can fix, found before any model reads the email
+  supplier_question(...)        v2: the question the planner can send back to the supplier for those emails
   validate(email, answer, book) checks a proposed answer against the open PO book
   grounded(email, answer, book) checks every date in the answer can be found in the email's own words
   effect(answer, truth, book)   what a wrong answer would do to the planner's at-risk list
@@ -108,6 +110,74 @@ def guard(email):
     if VAGUE_RE.search(body_only(email)):
         reasons.append("no exact date (vague wording)")
     return "; ".join(reasons)
+
+
+# ------------------------------------------------------------------ v2: the supplier-chase pre-check
+# Some emails can't be answered by any reader, however large: the PO isn't one of
+# this supplier's open orders, or the supplier says the date moves but gives no new
+# date. v1 found these by letting a model try (and often a second and third model),
+# then sent them to the planner with a generic reason. v2 finds them in code first
+# and gives the planner a ready question for the supplier. See ROADMAP.md.
+MOVE_RE = re.compile(
+    r"\b(won't|will not|can't|cannot|can not) (ship|make|meet)\b|\bnot ship on\b|\b(is|are|will be|be) (delayed|late)\b"
+    r"|\bdelay(ed)?\b|\bpushed (out|back)\b|\bretras|\bverz[öo]ger|\bsp[äa]ter\b", re.I)
+NO_MOVE_RE = re.compile(r"\bno (delay|change)\b|\bon time\b|\bas planned\b|\bunchanged\b|\bstill (ship|on)\b", re.I)
+
+
+def precheck(email, book):
+    """Reason this email needs the supplier to answer before anyone can update a date, or ''.
+
+    book: {(po, line): row}. Checks, in order:
+      1. every PO number in the newest message is an open PO of the sender;
+      2. the email doesn't give a vague date ("end of February");
+      3. if it says the date moves, it gives a new date or a delay we can count.
+    Fails safe: a wrong hit sends a good email to a person, never a bad date to the plan.
+    """
+    text = body_only(email)
+    mine = {po for (po, _), r in book.items() if r["supplier_id"] == email["supplier_id"]}
+    known = {po for po, _ in book}
+    for po in sorted(set(PO_RE.findall(text))):
+        if po not in known:
+            return f"PO {po} is not an open PO"
+        if po not in mine:
+            return f"PO {po} is not one of this supplier's open POs"
+    m = VAGUE_RE.search(text)
+    if m:
+        return f'no exact date (vague wording: "{m.group(0)}")'
+    if MOVE_RE.search(text) and not NO_MOVE_RE.search(text) and not dates_in_text(email) and not relative_days(email):
+        return "says the date moves but gives no new date"
+    return ""
+
+
+def supplier_question(email, reason, book, supplier):
+    """A short question the planner can review and send to the supplier. Built from
+    templates and the PO book, not by a model, so nothing in the email can steer it.
+    Another supplier's PO is never named back to the sender."""
+    if not reason:
+        return ""
+    first = supplier.get("contact", "").split()[0] if supplier.get("contact", "").split() else ""
+    hello = f"Hi {first}," if first and supplier.get("contact") not in ("Supplier Portal", "Order Desk") else "Hello,"
+    text = body_only(email)
+    mine = sorted({po for (po, _), r in book.items() if r["supplier_id"] == email["supplier_id"]})
+    if reason.startswith("PO "):
+        po = reason.split()[1]
+        ask = (f"Thanks for the update. We can't match PO {po} to an open order you have with us. "
+               f"Your open POs with Fernhill are {', '.join(mine)}. Which one does this change apply to?")
+    else:
+        lines = sorted((r for (po, _), r in book.items() if r["supplier_id"] == email["supplier_id"] and po in text),
+                       key=lambda r: r["need_by_date"])
+        if lines:
+            r = lines[0]
+            latest = _d(r["need_by_date"]) - dt.timedelta(days=int(r["transit_days"]))
+            what = f"PO {r['po']} ({r['part']})"
+            when = (f"To keep our customer order on time it would need to ship by {latest:%B} {latest.day}."
+                    if latest >= _d(email["received"]) else f"Our need-by date for it is {_d(r['need_by_date']):%B} {_d(r['need_by_date']).day}.")
+        else:
+            what, when = "this order", ""
+        vague = re.search(r'"(.+)"', reason)
+        instead = f' instead of "{vague.group(1)}"' if vague else ""
+        ask = (f"Thanks for letting us know about {what}. Can you give us an exact ship date{instead}, even a provisional one? {when}").strip()
+    return f"{hello}\n\n{ask}\n\nThanks,"
 
 
 # ------------------------------------------------------------------ checks

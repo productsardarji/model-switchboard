@@ -30,7 +30,7 @@ import reader  # noqa: E402
 import switchboard as sb  # noqa: E402
 
 FEATURE_COLS = ["email_id", "supplier_id", "received", "template", "prose", "relative", "multi_po", "partial", "thread",
-                "non_english", "ambiguous_date", "long", "difficulty", "guard", "rules_read"]
+                "non_english", "ambiguous_date", "long", "difficulty", "guard", "rules_read", "chase", "chase_question"]
 ATTEMPT_COLS = ["email_id", "tier", "status", "answer", "valid", "check_reasons", "grounded", "confidence", "correct",
                 "effect", "input_tokens", "output_tokens", "latency_ms", "source"]
 
@@ -73,11 +73,16 @@ def score(email, a, golden, gls, book):
     return ok, reasons, gr, right, eff
 
 
-def features_row(email):
+def features_row(email, book, suppliers):
     f = reader.features(email)
     row = {k: (int(v) if isinstance(v, bool) else v) for k, v in f.items()}
+    guard = reader.guard(email)
+    # v2: an email with instructions to an automated reader gets no drafted reply; it stays a guard case.
+    chase = "" if "automated reader" in guard else reader.precheck(email, book)
     row.update(email_id=email["email_id"], supplier_id=email["supplier_id"], received=email["received"],
-               guard=reader.guard(email), rules_read=int(f["template"]))
+               guard=guard, rules_read=int(f["template"]), chase=chase,
+               # stored on one line ("\\n" for a line break) so every CSV reader, the browser's included, reads it the same
+               chase_question=reader.supplier_question(email, chase, book, suppliers[email["supplier_id"]]).replace("\n", "\\n"))
     return row
 
 
@@ -87,7 +92,7 @@ def build():
     feats, attempts = [], []
     for e in emails:
         g, gls = golden[e["email_id"]], gl[e["email_id"]]
-        feats.append(features_row(e))
+        feats.append(features_row(e, book, suppliers))
         lines = [l for l in pol_lines if l["supplier_id"] == e["supplier_id"]]
         tries = []
         t = reader.read_template(e)
@@ -114,7 +119,7 @@ def build():
 def live():
     """Run the default policy with real models: only the tiers the router asks for are called."""
     emails, golden, gl, pol_lines, book, suppliers, _, _, policies = load()
-    pol = next(p for p in policies if p["policy_id"] == "switchboard")
+    pol = next(p for p in policies if p["policy_id"] == "switchboard_v2")
     models, out = {}, []
     for e in emails:
         g, gls = golden[e["email_id"]], gl[e["email_id"]]
@@ -131,7 +136,7 @@ def live():
                 ok, _, gr, right, eff = score(e, a, g, gls, book)
                 cache[tier] = dict(a, valid=ok, grounded=gr, correct=right, effect=eff)
             return cache[tier]
-        r = sb.route(features_row(e), get, pol)
+        r = sb.route(features_row(e, book, suppliers), get, pol)
         eff = r["attempt"]["effect"] if r["attempt"] else "review"
         out.append({"email_id": e["email_id"], "decision": r["decision"], "path": " > ".join(r["path"]),
                     "reason": r["reason"], "outcome": sb.outcome(r, eff),

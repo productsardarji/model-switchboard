@@ -14,13 +14,14 @@ import duckdb
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 SQL = os.path.join(ROOT, "sql", "switchboard.sql")
 TABLES = {"features": "features.csv", "attempts": "attempts.csv", "golden": "golden.csv",
-          "model_prices": "model_prices.csv", "policies": "policies.csv", "p": "settings.csv"}
+          "model_prices": "model_prices.csv", "policies": "policies.csv", "p": "settings.csv", "targets": "targets.csv"}
 TEXT_SETTINGS = {"easy_tier", "medium_tier", "hard_tier", "candidate_tier"}
 TIERS = {"small", "small_next", "mid", "large", "person"}
 
 
 def statements():
-    parts = re.split(r"^-- name:\s*(\w+)\s*$", open(SQL).read(), flags=re.M)
+    with open(SQL, encoding="utf-8") as f:
+        parts = re.split(r"^-- name:\s*(\w+)\s*$", f.read(), flags=re.M)
     return [(parts[i], parts[i + 1].strip().rstrip(";")) for i in range(1, len(parts), 2)]
 
 
@@ -65,11 +66,18 @@ def run(con=None, **settings):
 def main(argv):
     over = dict(a.split("=", 1) for a in argv)
     r = run(**over)
-    print("Policies (per 1,000 emails):")
+    n = r["policy_compare"][0]["n"]
+    print(f"Policies ({n} sample emails; costs per 1,000 emails):")
     for x in r["policy_compare"]:
-        print(f"  {x['label']:36} right {x['auto_right']:3}  wrong {x['auto_wrong']:2} (missed delays {x['missed_risk']})  "
+        print(f"  {x['label']:46} right {x['auto_right']:3}  wrong {x['auto_wrong']:2} (missed delays {x['missed_risk']})  "
               f"to a person {x['reviews']:3}  our cost ${x['our_cost_per_1k']:7.2f}  total ${x['total_per_1k']:9.2f}  "
               f"gate {'pass' if x['passes_gate'] else 'FAIL'}")
+    print("Success metrics (targets in data/targets.csv):")
+    fmt = lambda v, u: "-" if v is None else f"{v:.2f}" if u in ("min", "seconds", "per 1000") else f"${v:.4f}" if u == "usd" else f"{v:.0%}"
+    mark = lambda m: "" if m is None else " ok" if m else " MISS"
+    for x in r["scorecard"]:
+        print(f"  {x['role']:9} {x['label']:46} target {fmt(x['target'], x['unit']):>7}  today {fmt(x['today'], x['unit']):>7}  "
+              f"v1 {fmt(x['v1'], x['unit']):>7}{mark(x['v1_met']):5}  v2 {fmt(x['v2'], x['unit']):>7}{mark(x['v2_met'])}")
     print("Your lanes:")
     for x in r["lanes"]:
         print(f"  {x['lane']:24} {x['first_reader']:10} {x['emails']:3} emails  auto {x['auto_rate']:.0%}  escalated {x['escalated']:.0%}  wrong {x['wrong']}")

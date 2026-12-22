@@ -1,7 +1,9 @@
-policy_id,label,rules_first,easy_tier,medium_tier,hard_tier,escalate,min_conf,max_calls,easy_max,medium_max,grounding
-people,Rules + people (no model),1,person,person,person,0,0.8,0,1,3,1
-all_small,Small model for everything,0,small,small,small,0,0.8,1,1,3,1
-all_mid,Mid model for everything,0,mid,mid,mid,0,0.8,1,1,3,1
-all_large,Large model for everything,0,large,large,large,0,0.8,1,1,3,1
-cascade,Cascade: small first then bigger,1,small,small,small,1,0.8,3,1,3,1
-switchboard,Switchboard: lanes by difficulty,1,small,mid,large,1,0.8,3,1,3,1
+policy_id,label,rules_first,easy_tier,medium_tier,hard_tier,escalate,min_conf,max_calls,easy_max,medium_max,grounding,chase_lane
+today,Today: planners read every email,0,person,person,person,0,0.8,0,1,3,1,0
+people,Rules + people (no model),1,person,person,person,0,0.8,0,1,3,1,0
+all_small,Small model for everything,0,small,small,small,0,0.8,1,1,3,1,0
+all_mid,Mid model for everything,0,mid,mid,mid,0,0.8,1,1,3,1,0
+all_large,Large model for everything,0,large,large,large,0,0.8,1,1,3,1,0
+cascade,Cascade: small first then bigger,1,small,small,small,1,0.8,3,1,3,1,0
+switchboard,Switchboard v1: lanes by difficulty,1,small,mid,large,1,0.8,3,1,3,1,0
+switchboard_v2,Switchboard v2: adds the supplier-chase lane,1,small,mid,large,1,0.8,3,1,3,1,1
